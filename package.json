@@ -1,0 +1,31 @@
+{
+  "name": "@gsd-2/extensions",
+  "version": "0.1.0",
+  "description": "GSD-2 feature extensions for gsd-pi",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "extension-manifest.json", "package.json"],
+  "gsd": { "extension": true },
+  "pi": { "extensions": ["./dist/index.js"] },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npx tsx --test tests/*.test.ts"
+  },
+  "peerDependencies": {
+    "@gsd/pi-coding-agent": ">=1.0.0",
+    "@opengsd/gsd-pi": ">=1.0.0"
+  },
+  "devDependencies": {
+    "@gsd/pi-coding-agent": "*",
+    "@sinclair/typebox": "^0.34.41",
+    "tsx": "^4.19.3",
+    "typescript": "^5.9.3"
+  }
+}

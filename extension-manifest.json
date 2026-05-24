@@ -1,0 +1,30 @@
+{
+  "id": "gsd-2-extensions",
+  "name": "GSD-2 Extensions",
+  "version": "0.1.0",
+  "description": "Task queue, similar tasks, microservices, and more",
+  "tier": "community",
+  "requires": { "platform": ">=1.0.0" },
+  "provides": {
+    "tools": [
+      "gsd2_task_template",
+      "gsd2_similar_task_search",
+      "gsd2_wsys_task_create",
+      "gsd2_model_selection",
+      "gsd2_commit_control",
+      "gsd2_park_milestone",
+      "gsd2_derive_state"
+    ],
+    "commands": [
+      "gsd2-task-template",
+      "gsd2-similar-task",
+      "gsd2-wsys-task",
+      "gsd2-park"
+    ],
+    "hooks": ["session_start", "unit_end"]
+  },
+  "dependencies": {
+    "extensions": [],
+    "runtime": ["node:fs", "node:path"]
+  }
+}
