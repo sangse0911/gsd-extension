@@ -1,9 +1,36 @@
-// packages/gsd-2-extensions/src/modules/park-milestone.ts
-
 import type { ExtensionAPI } from "@gsd/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const PARKED_MILESTONES = new Map<string, { parkedAt: number; reason: string }>();
+interface ParkEntry {
+  parkedAt: number;
+  reason: string;
+}
+
+const PARK_FILENAME = "parked-milestones.json";
+
+function parkFilePath(basePath: string): string {
+  return join(basePath, ".gsd", PARK_FILENAME);
+}
+
+function loadParked(basePath: string): Map<string, ParkEntry> {
+  const filePath = parkFilePath(basePath);
+  if (!existsSync(filePath)) return new Map();
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf-8")) as Record<string, ParkEntry>;
+    return new Map(Object.entries(raw));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveParked(basePath: string, map: Map<string, ParkEntry>): void {
+  const gsdDir = join(basePath, ".gsd");
+  if (!existsSync(gsdDir)) mkdirSync(gsdDir, { recursive: true });
+  const raw = Object.fromEntries(map.entries());
+  writeFileSync(parkFilePath(basePath), JSON.stringify(raw, null, 2), "utf-8");
+}
 
 export function registerParkMilestone(pi: ExtensionAPI): void {
   pi.registerTool({
@@ -14,19 +41,13 @@ export function registerParkMilestone(pi: ExtensionAPI): void {
       milestoneId: Type.String({ description: "Milestone ID to park" }),
       reason: Type.String({ description: "Reason for parking" }),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
-      PARKED_MILESTONES.set(params.milestoneId, {
-        parkedAt: Date.now(),
-        reason: params.reason,
-      });
-
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const basePath = ctx?.cwd ?? process.cwd();
+      const parked = loadParked(basePath);
+      parked.set(params.milestoneId, { parkedAt: Date.now(), reason: params.reason });
+      saveParked(basePath, parked);
       return {
-        content: [
-          {
-            type: "text",
-            text: `Milestone ${params.milestoneId} parked. Reason: ${params.reason}`,
-          },
-        ],
+        content: [{ type: "text", text: `Milestone ${params.milestoneId} parked. Reason: ${params.reason}` }],
         details: undefined,
       };
     },
@@ -39,25 +60,20 @@ export function registerParkMilestone(pi: ExtensionAPI): void {
     parameters: Type.Object({
       milestoneId: Type.String({ description: "Milestone ID to unpark" }),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
-      const parked = PARKED_MILESTONES.get(params.milestoneId);
-      if (!parked) {
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const basePath = ctx?.cwd ?? process.cwd();
+      const parked = loadParked(basePath);
+      const entry = parked.get(params.milestoneId);
+      if (!entry) {
         return {
-          content: [
-            { type: "text", text: `Milestone ${params.milestoneId} is not parked.` },
-          ],
+          content: [{ type: "text", text: `Milestone ${params.milestoneId} is not parked.` }],
           details: undefined,
         };
       }
-
-      PARKED_MILESTONES.delete(params.milestoneId);
+      parked.delete(params.milestoneId);
+      saveParked(basePath, parked);
       return {
-        content: [
-          {
-            type: "text",
-            text: `Milestone ${params.milestoneId} resumed. Was parked for: ${parked.reason}`,
-          },
-        ],
+        content: [{ type: "text", text: `Milestone ${params.milestoneId} resumed. Was parked for: ${entry.reason}` }],
         details: undefined,
       };
     },
@@ -68,16 +84,16 @@ export function registerParkMilestone(pi: ExtensionAPI): void {
     label: "List Parked Milestones",
     description: "Show all currently parked milestones",
     parameters: Type.Object({}),
-    async execute(_toolCallId, _params, _signal, _onUpdate, _ctx) {
-      if (PARKED_MILESTONES.size === 0) {
+    async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
+      const basePath = ctx?.cwd ?? process.cwd();
+      const parked = loadParked(basePath);
+      if (parked.size === 0) {
         return { content: [{ type: "text", text: "No parked milestones." }], details: undefined };
       }
-
       const lines = ["## Parked Milestones", ""];
-      for (const [id, info] of PARKED_MILESTONES.entries()) {
+      for (const [id, info] of parked.entries()) {
         lines.push(`- **${id}**: ${info.reason} (parked ${new Date(info.parkedAt).toISOString()})`);
       }
-
       return { content: [{ type: "text", text: lines.join("\n") }], details: undefined };
     },
   });
