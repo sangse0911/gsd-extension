@@ -52,6 +52,16 @@ export function loadFeatureContext(basePath: string, featureId: string): string 
   }
 }
 
+// ─── Pending Context (session_start → before_agent_start bridge) ────────────
+
+interface PendingAutoContext {
+  featureId: string;
+  featureName: string;
+  context: string;
+}
+
+let pendingAutoContext: PendingAutoContext | null = null;
+
 // ─── Tool + Hook Registration ────────────────────────────────────────────────
 
 export function registerAutoExecutor(pi: ExtensionAPI): void {
@@ -117,6 +127,9 @@ export function registerAutoExecutor(pi: ExtensionAPI): void {
     },
   });
 
+  // Stage 1: queue management only — no prompt modification here.
+  // Setting ctx.prompt in session_start causes gsd to dispatch before a model
+  // is selected, producing "no candidate models" error.
   pi.on("session_start", async (_event: any, ctx: any) => {
     if (!isAutoMode()) return;
 
@@ -140,13 +153,29 @@ export function registerAutoExecutor(pi: ExtensionAPI): void {
       return;
     }
 
-    if (ctx && typeof ctx === "object" && "prompt" in ctx) {
-      (ctx as any).prompt = [
-        `<!-- gsd-auto: Feature ${feature.featureId} — ${feature.featureName} -->`,
+    // Stash context for one-shot injection in before_agent_start
+    pendingAutoContext = {
+      featureId: feature.featureId,
+      featureName: feature.featureName,
+      context,
+    };
+  });
+
+  // Stage 2: inject context into the first prompt turn after model is ready.
+  pi.on("before_agent_start", async (event: any) => {
+    if (!pendingAutoContext) return;
+
+    const { featureId, featureName, context } = pendingAutoContext;
+    pendingAutoContext = null; // one-shot — clear immediately
+
+    if (event && typeof event === "object") {
+      const existing = event.prompt ?? "";
+      event.prompt = [
+        `<!-- gsd-auto: Feature ${featureId} — ${featureName} -->`,
         `<!-- Use gsd2_get_resume_point to find where to continue, gsd2_mark_task_done after each task -->`,
         "",
         context,
-        (ctx as any).prompt ?? "",
+        existing,
       ].join("\n");
     }
   });
