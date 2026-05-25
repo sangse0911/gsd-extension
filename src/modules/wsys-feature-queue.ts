@@ -69,14 +69,19 @@ const LOCK_RETRY_MS = 100;
 export function withFileLock<T>(lockPath: string, fn: () => T): T {
   ensureGsdDir(lockPath.replace(/[^/]+$/, ""));
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
-  while (existsSync(lockPath)) {
-    if (Date.now() > deadline) {
-      throw new Error(`Lock timeout: ${lockPath} held for >${LOCK_TIMEOUT_MS}ms`);
+  while (true) {
+    try {
+      writeFileSync(lockPath, String(process.pid), { flag: "wx" });
+      break; // acquired atomically
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      if (Date.now() > deadline) {
+        throw new Error(`Lock timeout: ${lockPath} held for >${LOCK_TIMEOUT_MS}ms`);
+      }
+      const until = Date.now() + LOCK_RETRY_MS;
+      while (Date.now() < until) { /* spin */ }
     }
-    const until = Date.now() + LOCK_RETRY_MS;
-    while (Date.now() < until) { /* spin */ }
   }
-  writeFileSync(lockPath, String(process.pid), "utf-8");
   try {
     return fn();
   } finally {
