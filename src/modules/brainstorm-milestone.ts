@@ -9,6 +9,7 @@ import { existsSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { initWsysFeature } from "./wsys-feature-init.js";
 import { resolveWsysFeatureRoot } from "./wsys-feature-paths.js";
+import { addToFeatureQueue } from "./wsys-feature-queue.js";
 
 /**
  * Generate BRAINSTORM.md content following superpowers brainstorm methodology.
@@ -429,4 +430,107 @@ function findWsysFeatures(basePath: string): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Derive next sequential milestone ID by scanning docs/ for WSYS-\d+ dirs.
+ * Returns "M001" if none exist.
+ */
+export function deriveNextMilestoneId(basePath: string): string {
+  const docsDir = join(basePath, "docs");
+  if (!existsSync(docsDir)) return "M001";
+
+  let entries: string[];
+  try {
+    entries = readdirSync(docsDir);
+  } catch {
+    return "M001";
+  }
+
+  const nums = entries
+    .filter(e => /^WSYS-\d+$/.test(e))
+    .map(e => parseInt(e.replace("WSYS-", ""), 10))
+    .filter(n => !isNaN(n));
+
+  const next = nums.length ? Math.max(...nums) + 1 : 1;
+  return `M${String(next).padStart(3, "0")}`;
+}
+
+/**
+ * Register gsd-brainstorm command tools:
+ * - gsd2_brainstorm_start: analyze codebase, return structured context for interactive flow
+ * - gsd2_queue_feature: push a confirmed feature to FEATURE-QUEUE.md
+ */
+export function registerBrainstormCommand(pi: ExtensionAPI): void {
+  pi.registerTool({
+    name: "gsd2_brainstorm_start",
+    label: "Start Brainstorm Session",
+    description: [
+      "Begin an interactive brainstorm session for a new feature.",
+      "Call this first. It scans the codebase and returns context.",
+      "Then: ask clarifying questions one-at-a-time, propose 2-3 approaches,",
+      "present design sections for approval, write BRAINSTORM.md + CONTEXT.md,",
+      "then call gsd2_confirm_milestone (approved=true) and gsd2_queue_feature.",
+    ].join(" "),
+    parameters: Type.Object({
+      description: Type.String({ description: "Feature description from the user" }),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const basePath = ctx?.cwd ?? process.cwd();
+      const milestoneId = deriveNextMilestoneId(basePath);
+      const featureSuffix = milestoneId.replace("M", "");
+      const analysis = analyzeCodebase(basePath);
+
+      const lines = [
+        `## Brainstorm Session Started`,
+        ``,
+        `**Feature:** ${params.description}`,
+        `**Assigned Milestone ID:** ${milestoneId}`,
+        `**Feature Directory:** docs/WSYS-${featureSuffix}/`,
+        ``,
+        `### Codebase Context`,
+        analysis.projectStructure ? `**Structure:** ${analysis.projectStructure}` : "",
+        analysis.existingPatterns.length ? `**Patterns:** ${analysis.existingPatterns.join(", ")}` : "",
+        analysis.constraintsAndDependencies.length
+          ? `**Key deps:** ${analysis.constraintsAndDependencies.slice(0, 5).join(", ")}`
+          : "",
+        ``,
+        `### Instructions`,
+        `Follow the superpowers brainstorm flow:`,
+        `1. Ask clarifying questions one at a time (purpose, constraints, success criteria)`,
+        `2. Propose 2-3 approaches with pros/cons/effort/risk`,
+        `3. Present design sections and get approval for each`,
+        `4. Call gsd2_brainstorm_milestone with milestoneId="${milestoneId}"`,
+        `5. Call gsd2_confirm_milestone with milestoneId="${milestoneId}" approved=true`,
+        `6. Call gsd2_queue_feature with featureId="WSYS-${featureSuffix}"`,
+      ].filter(Boolean).join("\n");
+
+      return {
+        content: [{ type: "text", text: lines }],
+        details: { milestoneId, basePath },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "gsd2_queue_feature",
+    label: "Push Feature to Queue",
+    description: "Add a confirmed feature to FEATURE-QUEUE.md after brainstorm approval.",
+    parameters: Type.Object({
+      featureId: Type.String({ description: "Feature ID (e.g. WSYS-001)" }),
+      featureName: Type.String({ description: "Human-readable feature name" }),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const basePath = ctx?.cwd ?? process.cwd();
+      const gsdDir = join(basePath, ".gsd");
+      addToFeatureQueue(gsdDir, params.featureId, params.featureName);
+      return {
+        content: [{
+          type: "text",
+          text: `Feature ${params.featureId} (${params.featureName}) added to queue.`,
+        }],
+        details: { featureId: params.featureId },
+      };
+    },
+  });
 }

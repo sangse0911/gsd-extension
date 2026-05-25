@@ -1,9 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   generateBrainstormContent,
   extractContextFromBrainstorm,
   detectLowConfidence,
+  deriveNextMilestoneId,
+  registerBrainstormCommand,
 } from "../src/modules/brainstorm-milestone.js";
 import type { BrainstormParams, CodebaseAnalysis, ProposedApproach } from "../src/shared/brainstorm-types.js";
 
@@ -196,5 +201,54 @@ describe("detectLowConfidence", () => {
     };
 
     assert.strictEqual(detectLowConfidence(analysis), false);
+  });
+});
+
+describe("deriveNextMilestoneId", () => {
+  it("returns M001 when docs/ is empty", (t) => {
+    const base = join(tmpdir(), `brainstorm-mid-${Date.now()}`);
+    mkdirSync(join(base, "docs"), { recursive: true });
+    t.after(() => rmSync(base, { recursive: true, force: true }));
+
+    assert.strictEqual(deriveNextMilestoneId(base), "M001");
+  });
+
+  it("returns M001 when docs/ does not exist", (t) => {
+    const base = join(tmpdir(), `brainstorm-nodocs-${Date.now()}`);
+    mkdirSync(base, { recursive: true });
+    t.after(() => rmSync(base, { recursive: true, force: true }));
+
+    assert.strictEqual(deriveNextMilestoneId(base), "M001");
+  });
+
+  it("returns next sequential ID after existing features", (t) => {
+    const base = join(tmpdir(), `brainstorm-seq-${Date.now()}`);
+    mkdirSync(join(base, "docs", "WSYS-001"), { recursive: true });
+    mkdirSync(join(base, "docs", "WSYS-002"), { recursive: true });
+    t.after(() => rmSync(base, { recursive: true, force: true }));
+
+    assert.strictEqual(deriveNextMilestoneId(base), "M003");
+  });
+
+  it("ignores task dirs (WSYS-T01)", (t) => {
+    const base = join(tmpdir(), `brainstorm-task-${Date.now()}`);
+    mkdirSync(join(base, "docs", "WSYS-T01"), { recursive: true });
+    mkdirSync(join(base, "docs", "WSYS-001"), { recursive: true });
+    t.after(() => rmSync(base, { recursive: true, force: true }));
+
+    assert.strictEqual(deriveNextMilestoneId(base), "M002");
+  });
+});
+
+describe("registerBrainstormCommand", () => {
+  it("registers gsd2_brainstorm_start and gsd2_queue_feature tools", () => {
+    const tools: string[] = [];
+    const mockPi = {
+      registerTool: (def: { name: string }) => tools.push(def.name),
+      on: () => {},
+    };
+    registerBrainstormCommand(mockPi as any);
+    assert.ok(tools.includes("gsd2_brainstorm_start"), "gsd2_brainstorm_start registered");
+    assert.ok(tools.includes("gsd2_queue_feature"), "gsd2_queue_feature registered");
   });
 });
