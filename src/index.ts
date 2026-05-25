@@ -8,8 +8,9 @@ import { registerCommitControl } from "./modules/commit-control.js";
 import { registerParkMilestone } from "./modules/park-milestone.js";
 import { registerDeriveState } from "./modules/derive-state.js";
 import { registerDoctorEnhancements } from "./modules/doctor-enhancements.js";
-import { registerBrainstormMilestone } from "./modules/brainstorm-milestone.js";
+import { registerBrainstormMilestone, registerBrainstormCommand } from "./modules/brainstorm-milestone.js";
 import { registerConfirmMilestone } from "./modules/confirm-milestone.js";
+import { registerAutoExecutor } from "./modules/auto-executor.js";
 
 // ─── Version Guard ──────────────────────────────────────────────────────────
 
@@ -45,4 +46,6 @@ export default function(pi: ExtensionAPI): void {
   registerSimilarTaskAutoLoad(pi);
   registerBrainstormMilestone(pi);
   registerConfirmMilestone(pi);
+  registerAutoExecutor(pi);
+  registerBrainstormCommand(pi);
 }

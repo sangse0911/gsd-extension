@@ -19,12 +19,13 @@
       "gsd2-task-template",
       "gsd2-similar-task",
       "gsd2-wsys-task",
-      "gsd2-park"
+      "gsd2-park",
+      "gsd-brainstorm"
     ],
     "hooks": ["session_start", "unit_end"]
   },
   "dependencies": {
     "extensions": [],
-    "runtime": ["node:fs", "node:path"]
+    "runtime": []
   }
 }
