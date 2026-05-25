@@ -22,7 +22,7 @@
       "gsd2-park",
       "gsd-brainstorm"
     ],
-    "hooks": ["session_start", "unit_end"]
+    "hooks": ["session_start", "before_agent_start", "unit_start", "unit_end", "before_commit"]
   },
   "dependencies": {
     "extensions": [],

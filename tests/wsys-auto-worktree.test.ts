@@ -38,7 +38,21 @@ describe("createAutoWorktree", () => {
 });
 
 describe("mergeAutoWorktree", () => {
-  it("squash merges feature branch into target", (t) => {
+  function initRepo(base: string): void {
+    execFileSync("git", ["init"], { cwd: base });
+    execFileSync("git", ["config", "user.email", "test@test.com"], { cwd: base });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: base });
+    execFileSync("git", ["commit", "--allow-empty", "-m", "init"], { cwd: base });
+  }
+
+  function createFeatureCommit(base: string, branchName: string, fileName: string): void {
+    execFileSync("git", ["checkout", "-b", branchName], { cwd: base });
+    writeFileSync(join(base, fileName), "feature content", "utf-8");
+    execFileSync("git", ["add", "."], { cwd: base });
+    execFileSync("git", ["commit", "-m", "feature work"], { cwd: base });
+  }
+
+  it("squash merges feature branch into explicit target", (t) => {
     const base = join(tmpdir(), `gsd-wsys-wt-3-${Date.now()}`);
     mkdirSync(base, { recursive: true });
     t.after(() => {
@@ -46,16 +60,8 @@ describe("mergeAutoWorktree", () => {
       rmSync(base, { recursive: true, force: true });
     });
 
-    execFileSync("git", ["init"], { cwd: base });
-    execFileSync("git", ["config", "user.email", "test@test.com"], { cwd: base });
-    execFileSync("git", ["config", "user.name", "Test"], { cwd: base });
-    execFileSync("git", ["commit", "--allow-empty", "-m", "init"], { cwd: base });
-
-    // Create feature branch with a commit
-    execFileSync("git", ["checkout", "-b", "WSYS-merge-test"], { cwd: base });
-    writeFileSync(join(base, "feature-file.txt"), "feature content", "utf-8");
-    execFileSync("git", ["add", "."], { cwd: base });
-    execFileSync("git", ["commit", "-m", "feature work"], { cwd: base });
+    initRepo(base);
+    createFeatureCommit(base, "WSYS-merge-test", "feature-file.txt");
 
     // Go back to main and merge
     execFileSync("git", ["checkout", "master"], { cwd: base });
@@ -66,5 +72,73 @@ describe("mergeAutoWorktree", () => {
     assert.ok(log.includes("merge: feature work"), "should have merge commit");
 
     removeAutoWorktree(base, "WSYS-merge-test", true);
+  });
+
+  it("falls back to main when no preferences override exists", (t) => {
+    const base = join(tmpdir(), `gsd-wsys-wt-4-${Date.now()}`);
+    const fakeHome = join(tmpdir(), `gsd-home-${Date.now()}`);
+    const previousHome = process.env.HOME;
+
+    mkdirSync(base, { recursive: true });
+    mkdirSync(fakeHome, { recursive: true });
+
+    process.env.HOME = fakeHome;
+
+    t.after(() => {
+      process.env.HOME = previousHome;
+      try { execFileSync("git", ["worktree", "prune"], { cwd: base }); } catch {}
+      rmSync(base, { recursive: true, force: true });
+      rmSync(fakeHome, { recursive: true, force: true });
+    });
+
+    initRepo(base);
+    execFileSync("git", ["branch", "-m", "main"], { cwd: base });
+    createFeatureCommit(base, "WSYS-merge-main", "feature-main.txt");
+
+    execFileSync("git", ["checkout", "main"], { cwd: base });
+    mergeAutoWorktree(base, "WSYS-merge-main", "merge: feature work");
+
+    const currentBranch = execFileSync("git", ["branch", "--show-current"], { cwd: base, encoding: "utf-8" }).trim();
+    const log = execFileSync("git", ["log", "--oneline", "-1"], { cwd: base, encoding: "utf-8" });
+    assert.strictEqual(currentBranch, "main");
+    assert.ok(log.includes("merge: feature work"), "should commit onto main by default");
+  });
+
+  it("uses main_branch from project preferences when target is omitted", (t) => {
+    const base = join(tmpdir(), `gsd-wsys-wt-5-${Date.now()}`);
+    const fakeHome = join(tmpdir(), `gsd-home-${Date.now()}-pref`);
+    const previousHome = process.env.HOME;
+
+    mkdirSync(base, { recursive: true });
+    mkdirSync(fakeHome, { recursive: true });
+
+    process.env.HOME = fakeHome;
+
+    t.after(() => {
+      process.env.HOME = previousHome;
+      try { execFileSync("git", ["worktree", "prune"], { cwd: base }); } catch {}
+      rmSync(base, { recursive: true, force: true });
+      rmSync(fakeHome, { recursive: true, force: true });
+    });
+
+    initRepo(base);
+    createFeatureCommit(base, "WSYS-merge-pref", "feature-pref.txt");
+
+    execFileSync("git", ["checkout", "master"], { cwd: base });
+    mkdirSync(join(base, ".gsd"), { recursive: true });
+    writeFileSync(join(base, ".gsd", "PREFERENCES.md"), [
+      "---",
+      "version: 1",
+      "git:",
+      "  main_branch: master",
+      "---",
+      "",
+    ].join("\n"), "utf-8");
+    mergeAutoWorktree(base, "WSYS-merge-pref", "merge: feature work");
+
+    const currentBranch = execFileSync("git", ["branch", "--show-current"], { cwd: base, encoding: "utf-8" }).trim();
+    const log = execFileSync("git", ["log", "--oneline", "-1"], { cwd: base, encoding: "utf-8" });
+    assert.strictEqual(currentBranch, "master");
+    assert.ok(log.includes("merge: feature work"), "should commit onto configured main_branch");
   });
 });
