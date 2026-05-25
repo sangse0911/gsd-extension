@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { WsysFeatureQueueEntry } from "../shared/types.js";
 
@@ -63,6 +63,27 @@ function ensureGsdDir(gsdDir: string): void {
   }
 }
 
+const LOCK_TIMEOUT_MS = 5000;
+const LOCK_RETRY_MS = 100;
+
+export function withFileLock<T>(lockPath: string, fn: () => T): T {
+  ensureGsdDir(lockPath.replace(/[^/]+$/, ""));
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  while (existsSync(lockPath)) {
+    if (Date.now() > deadline) {
+      throw new Error(`Lock timeout: ${lockPath} held for >${LOCK_TIMEOUT_MS}ms`);
+    }
+    const until = Date.now() + LOCK_RETRY_MS;
+    while (Date.now() < until) { /* spin */ }
+  }
+  writeFileSync(lockPath, String(process.pid), "utf-8");
+  try {
+    return fn();
+  } finally {
+    try { rmSync(lockPath); } catch { /* already gone */ }
+  }
+}
+
 export function loadFeatureQueue(gsdDir: string): FeatureQueue {
   const queuePath = join(gsdDir, QUEUE_FILE);
   if (!existsSync(queuePath)) {
@@ -74,25 +95,27 @@ export function loadFeatureQueue(gsdDir: string): FeatureQueue {
 
 export function addToFeatureQueue(gsdDir: string, featureId: string, featureName: string): void {
   ensureGsdDir(gsdDir);
-  const queue = loadFeatureQueue(gsdDir);
-
-  if (queue.entries.some(e => e.featureId === featureId)) {
-    return;
-  }
-
-  queue.entries.push({
-    featureId,
-    featureName,
-    status: "queued",
-    addedAt: new Date().toISOString(),
+  const lockPath = join(gsdDir, "FEATURE-QUEUE.md.lock");
+  withFileLock(lockPath, () => {
+    const queue = loadFeatureQueue(gsdDir);
+    if (queue.entries.some(e => e.featureId === featureId)) return;
+    queue.entries.push({
+      featureId,
+      featureName,
+      status: "queued",
+      addedAt: new Date().toISOString(),
+    });
+    writeFileSync(join(gsdDir, QUEUE_FILE), serializeQueue(queue), "utf-8");
   });
-
-  writeFileSync(join(gsdDir, QUEUE_FILE), serializeQueue(queue), "utf-8");
 }
 
 export function getNextFeatureFromQueue(gsdDir: string): FeatureQueueEntry | null {
   const queue = loadFeatureQueue(gsdDir);
-  return queue.entries.find(e => e.status === "queued") ?? null;
+  return (
+    queue.entries.find(e => e.status === "running") ??
+    queue.entries.find(e => e.status === "queued") ??
+    null
+  );
 }
 
 export function updateFeatureStatus(
@@ -100,10 +123,13 @@ export function updateFeatureStatus(
   featureId: string,
   status: FeatureQueueEntry["status"],
 ): void {
-  const queue = loadFeatureQueue(gsdDir);
-  const entry = queue.entries.find(e => e.featureId === featureId);
-  if (entry) {
-    entry.status = status;
-    writeFileSync(join(gsdDir, QUEUE_FILE), serializeQueue(queue), "utf-8");
-  }
+  const lockPath = join(gsdDir, "FEATURE-QUEUE.md.lock");
+  withFileLock(lockPath, () => {
+    const queue = loadFeatureQueue(gsdDir);
+    const entry = queue.entries.find(e => e.featureId === featureId);
+    if (entry) {
+      entry.status = status;
+      writeFileSync(join(gsdDir, QUEUE_FILE), serializeQueue(queue), "utf-8");
+    }
+  });
 }

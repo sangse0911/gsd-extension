@@ -8,6 +8,7 @@ import {
   getNextFeatureFromQueue,
   updateFeatureStatus,
   loadFeatureQueue,
+  withFileLock,
 } from "../src/modules/wsys-feature-queue.js";
 
 describe("Feature Queue", () => {
@@ -82,5 +83,34 @@ describe("Feature Queue", () => {
 
     const queue = loadFeatureQueue(gsdDir);
     assert.strictEqual(queue.entries.length, 0);
+  });
+
+  it("getNextFeatureFromQueue returns 'running' feature before 'queued'", (t) => {
+    const base = join(tmpdir(), `gsd-wsys-queue-prio-${Date.now()}`);
+    const gsdDir = join(base, ".gsd");
+    t.after(() => { rmSync(base, { recursive: true, force: true }); });
+
+    addToFeatureQueue(gsdDir, "WSYS-001", "Feature A");
+    addToFeatureQueue(gsdDir, "WSYS-002", "Feature B");
+    updateFeatureStatus(gsdDir, "WSYS-002", "running");
+
+    const next = getNextFeatureFromQueue(gsdDir);
+    assert.strictEqual(next?.featureId, "WSYS-002", "running feature takes priority");
+  });
+
+  it("withFileLock executes fn and returns result", (t) => {
+    const base = join(tmpdir(), `gsd-wsys-lock-${Date.now()}`);
+    const gsdDir = join(base, ".gsd");
+    t.after(() => { rmSync(base, { recursive: true, force: true }); });
+
+    const lockPath = join(gsdDir, "FEATURE-QUEUE.md.lock");
+
+    let called = false;
+    const result = withFileLock(lockPath, () => {
+      called = true;
+      return "ok";
+    });
+    assert.strictEqual(result, "ok");
+    assert.ok(called);
   });
 });
