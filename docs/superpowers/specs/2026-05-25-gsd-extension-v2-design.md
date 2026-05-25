@@ -53,7 +53,7 @@ user: gsd-brainstorm "implement X for purpose Y"
   2. Clarifying questions — one at a time
   3. Propose 2-3 approaches + recommendation
   4. Present design sections — get approval each section
-  5. Write BRAINSTORM.md + CONTEXT.md vào docs/WSYS/WSYS-XXX/
+  5. Write BRAINSTORM.md + CONTEXT.md vào docs/WSYS-XXX/
   6. Confirm → addToFeatureQueue(featureId, featureName)
 ```
 
@@ -239,6 +239,12 @@ function saveParked(basePath, map): void
 - `brainstorm-milestone.test.ts` — extend với command registration test
 
 ---
+
+## Assumptions
+
+- Mỗi tab brainstorm 1 feature độc lập — user đảm bảo không 2 tab cùng brainstorm 1 feature
+- ID conflict không xảy ra: mỗi `gsd-brainstorm` tạo dir riêng (`docs/WSYS-XXX/`) trước khi push queue
+- File lock chỉ cần cho queue write (Tab 1 read vs Tab 2/3 write), không cần cho dir creation
 
 ## Non-Goals
 
